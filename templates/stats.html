@@ -1,40 +1,38 @@
 {% extends "base.html" %}
-
 {% block content %}
-<div class="stats-card">
-  <h1>Index stats</h1>
+<div class="stats-wrap">
+  <h1 class="stats-heading">Index stats</h1>
 
-  <div class="stats-grid">
-    <div class="stat-item">
-      <span class="stat-value">{{ num_papers }}</span>
-      <span class="stat-label">Papers indexed</span>
+  <div class="kpi-row">
+    <div class="kpi">
+      <span class="kpi-value">{{ num_papers }}</span>
+      <span class="kpi-label">Papers indexed</span>
     </div>
-    <div class="stat-item">
-      <span class="stat-value">{{ latest_paper }}</span>
-      <span class="stat-label">Most recent</span>
+    <div class="kpi">
+      <span class="kpi-value">{{ latest_paper }}</span>
+      <span class="kpi-label">Most recent</span>
     </div>
-    <div class="stat-item">
-      <span class="stat-value">{{ earliest_paper }}</span>
-      <span class="stat-label">Earliest</span>
+    <div class="kpi">
+      <span class="kpi-value">{{ earliest_paper }}</span>
+      <span class="kpi-label">Earliest</span>
     </div>
   </div>
 
-  <table class="stats-table">
-    <thead>
-      <tr>
-        <th>Window</th>
-        <th>New papers</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr><td>Last 1 hour</td><td>{{ thr_1 }}</td></tr>
-      <tr><td>Last 6 hours</td><td>{{ thr_6 }}</td></tr>
-      <tr><td>Last 12 hours</td><td>{{ thr_12 }}</td></tr>
-      <tr><td>Last 24 hours</td><td>{{ thr_24 }}</td></tr>
-      <tr><td>Last 48 hours</td><td>{{ thr_48 }}</td></tr>
-      <tr><td>Last 72 hours</td><td>{{ thr_72 }}</td></tr>
-      <tr><td>Last 96 hours</td><td>{{ thr_96 }}</td></tr>
-    </tbody>
-  </table>
+  <div class="stats-table-wrap">
+    <table class="stats-table">
+      <thead>
+        <tr><th>Window</th><th>Papers</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Last 1 hour</td><td>{{ thr_1 }}</td></tr>
+        <tr><td>Last 6 hours</td><td>{{ thr_6 }}</td></tr>
+        <tr><td>Last 12 hours</td><td>{{ thr_12 }}</td></tr>
+        <tr><td>Last 24 hours</td><td>{{ thr_24 }}</td></tr>
+        <tr><td>Last 48 hours</td><td>{{ thr_48 }}</td></tr>
+        <tr><td>Last 72 hours</td><td>{{ thr_72 }}</td></tr>
+        <tr><td>Last 96 hours</td><td>{{ thr_96 }}</td></tr>
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}

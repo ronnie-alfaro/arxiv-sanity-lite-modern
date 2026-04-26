@@ -4,6 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>arxiv sanity</title>
+  <!-- Theme applied before CSS to prevent flash -->
+  <script>(function(){var t=localStorage.getItem('theme')||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;}());</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
   <script>const CURRENT_USER = {{ user | tojson }};</script>
@@ -11,21 +16,162 @@
 </head>
 <body>
 
-<header class="site-header">
-  <div class="header-inner">
-    <a href="/" class="site-title">arxiv sanity</a>
-    <nav class="site-nav">
-      <a href="/profile" class="nav-link">{{ 'profile' if user else 'log in' }}</a>
-      <a href="/stats"   class="nav-link">stats</a>
-      <a href="/about"   class="nav-link">about</a>
-    </nav>
-  </div>
-</header>
+<div class="app">
 
-<div class="page-wrap">
-  {% block content %}{% endblock %}
+  <!-- ── Sidebar ─────────────────────────────────────────── -->
+  <aside class="sidebar" id="sidebar">
+
+    <a href="/" class="sidebar-logo">
+      <div class="logo-mark">as</div>
+      <div class="logo-text">
+        <span class="logo-name">arxiv sanity</span>
+        <span class="logo-sub">paper recommender</span>
+      </div>
+    </a>
+
+    <button class="sidebar-search" id="sidebar-search-btn" type="button" aria-label="Search">
+      <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span class="sidebar-search-label">Search papers…</span>
+      <span class="sidebar-kbd">⌘K</span>
+    </button>
+
+    <nav class="sidebar-nav">
+      <span class="nav-section-label">Menu</span>
+      <a href="/" class="sidebar-link {% if request.path == '/' %}active{% endif %}">
+        <span class="nav-icon">⌂</span> Feed
+      </a>
+      <a href="/profile" class="sidebar-link {% if request.path == '/profile' %}active{% endif %}">
+        <span class="nav-icon">◉</span> {% if user %}Profile{% else %}Log in{% endif %}
+      </a>
+      <a href="/stats" class="sidebar-link {% if request.path == '/stats' %}active{% endif %}">
+        <span class="nav-icon">▤</span> Stats
+      </a>
+      <a href="/about" class="sidebar-link {% if request.path == '/about' %}active{% endif %}">
+        <span class="nav-icon">◎</span> About
+      </a>
+    </nav>
+
+    <div class="sidebar-tags" id="sidebar-tags">
+      <span class="nav-section-label" id="sidebar-tags-label" style="display:none">Tags</span>
+      <div id="sidebar-tags-list"></div>
+    </div>
+
+    <div class="sidebar-footer">
+      <span class="sidebar-user">
+        {% if user %}
+          <a href="/profile">{{ user }}</a>
+        {% else %}
+          <a href="/profile">guest</a>
+        {% endif %}
+      </span>
+      <button class="icon-btn" id="theme-toggle" title="Toggle theme" type="button">☀</button>
+    </div>
+
+  </aside>
+
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+  <!-- ── Main ───────────────────────────────────────────── -->
+  <div class="main">
+
+    <header class="topbar">
+      <button class="menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <span class="topbar-title">arxiv sanity</span>
+      <button class="icon-btn" id="theme-toggle-mobile" title="Toggle theme" type="button">☀</button>
+    </header>
+
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Command palette ────────────────────────────────── -->
+<div class="cmd-overlay" id="cmd-overlay" hidden role="dialog" aria-modal="true" aria-label="Search">
+  <div class="cmd-box">
+    <form class="cmd-row" id="cmd-form" action="/" method="get">
+      <svg class="cmd-search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input class="cmd-input" id="cmd-input" name="q" type="text"
+             placeholder="Search papers, authors, topics…" autocomplete="off">
+      <kbd class="cmd-esc">Esc</kbd>
+    </form>
+    <div class="cmd-section">
+      <span class="cmd-section-label">Quick access</span>
+      <a class="cmd-item" href="/?rank=tags&tags=all&time_filter=7&skip_have=yes">
+        <span class="cmd-item-icon">★</span> Recommended · last 7 days
+      </a>
+      <a class="cmd-item" href="/?rank=tags&tags=all&time_filter=3&skip_have=yes">
+        <span class="cmd-item-icon">★</span> Recommended · last 3 days
+      </a>
+      <a class="cmd-item" href="/?rank=time">
+        <span class="cmd-item-icon">↓</span> Most recent
+      </a>
+      <a class="cmd-item" href="/?rank=random&time_filter=7">
+        <span class="cmd-item-icon">⟳</span> Random · last 7 days
+      </a>
+    </div>
+    <div class="cmd-footer">
+      <span class="cmd-footer"><kbd>↵</kbd> to search &nbsp; <kbd>Esc</kbd> to close &nbsp; <kbd>⌘K</kbd> to open</span>
+    </div>
+  </div>
 </div>
 
 {% block scripts %}{% endblock %}
+
+<script>
+// ── Theme ──────────────────────────────────────────────────
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('theme', t);
+  const icon = t === 'dark' ? '☾' : '☀';
+  document.getElementById('theme-toggle').textContent = icon;
+  const m = document.getElementById('theme-toggle-mobile');
+  if (m) m.textContent = icon;
+}
+// Init icon to match current theme
+applyTheme(document.documentElement.dataset.theme || 'light');
+
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+});
+const tm = document.getElementById('theme-toggle-mobile');
+if (tm) tm.addEventListener('click', () => {
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+});
+
+// ── Mobile sidebar ─────────────────────────────────────────
+const sidebar   = document.getElementById('sidebar');
+const backdrop  = document.getElementById('sidebar-backdrop');
+const menuBtn   = document.getElementById('menu-btn');
+
+menuBtn.addEventListener('click', () => {
+  sidebar.classList.toggle('open');
+  backdrop.classList.toggle('visible');
+});
+backdrop.addEventListener('click', () => {
+  sidebar.classList.remove('open');
+  backdrop.classList.remove('visible');
+});
+
+// ── Command palette ────────────────────────────────────────
+const cmdOverlay = document.getElementById('cmd-overlay');
+const cmdInput   = document.getElementById('cmd-input');
+
+function openCmd() { cmdOverlay.hidden = false; cmdInput.focus(); }
+function closeCmd() { cmdOverlay.hidden = true; cmdInput.value = ''; }
+
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); openCmd(); }
+  if (e.key === 'Escape' && !cmdOverlay.hidden) closeCmd();
+});
+document.getElementById('sidebar-search-btn').addEventListener('click', openCmd);
+cmdOverlay.addEventListener('click', e => { if (e.target === cmdOverlay) closeCmd(); });
+document.getElementById('cmd-form').addEventListener('submit', e => {
+  const q = cmdInput.value.trim();
+  if (!q) { e.preventDefault(); closeCmd(); }
+  // else let form submit naturally to /?q=...
+});
+</script>
 </body>
 </html>

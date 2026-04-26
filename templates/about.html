@@ -1,44 +1,34 @@
 {% extends "base.html" %}
-
 {% block content %}
-<div class="about-card">
-  <h1>About arxiv sanity</h1>
+<div class="about-wrap">
+  <h1 class="about-heading">About</h1>
 
-  <p>
-    A lightweight arxiv paper recommender. It periodically fetches new papers from the
-    arxiv API, lets you tag papers of interest, and uses a logistic regression classifier
-    over tfidf features of paper abstracts to surface new recommendations for each of your tags.
-  </p>
+  <div class="about-body">
+    <p>A lightweight arxiv paper recommender. Periodically fetches new papers from the arxiv API,
+       lets you tag papers of interest, and trains a logistic regression classifier over TF-IDF
+       features of paper abstracts to surface personalised recommendations per tag.</p>
 
-  <p>
-    This instance indexes papers from
-    <strong>cs.CV, cs.LG, cs.CL, cs.AI, cs.NE, stat.ML, cs.HC, cs.IR</strong>.
-    Search, rank by recency or by recommendation score, filter by date, and curate your
-    own tags to shape what gets recommended to you.
-  </p>
+    <p>This instance indexes <strong>cs.CV · cs.LG · cs.CL · cs.AI · cs.NE · stat.ML · cs.HC · cs.IR</strong>.
+       Search, rank by recency or recommendation score, filter by date, and curate your own tags
+       to shape what gets recommended.</p>
 
-  <p>
-    Optionally, register an email address in your
-    <a href="/profile">profile</a> to receive daily recommendation digests.
-  </p>
-
-  <p>
-    The code is open source on GitHub:
-    <a href="https://github.com/karpathy/arxiv-sanity-lite" target="_blank" rel="noopener">arxiv-sanity-lite</a>.
-    Originally developed by <a href="https://twitter.com/karpathy" target="_blank" rel="noopener">@karpathy</a>,
-    modernized by R.
-  </p>
+    <p>Register an email address in your <a href="/profile">profile</a> to receive daily
+       recommendation digests. The code is open source:
+       <a href="https://github.com/karpathy/arxiv-sanity-lite" target="_blank" rel="noopener">arxiv-sanity-lite</a>
+       by <a href="https://twitter.com/karpathy" target="_blank" rel="noopener">@karpathy</a>,
+       modernised by R.</p>
+  </div>
 
   <details class="about-changelog">
     <summary>What changed in this fork</summary>
     <ul>
-      <li>Replaced LinearSVC with <strong>LogisticRegression</strong> (multithreaded BLAS, faster on Apple Silicon)</li>
-      <li>In-memory caches for features, sorted metas, rank results, and search index — invalidated automatically on file change</li>
-      <li>Migrated paper timestamps from SqliteDict blobs to a <strong>proper SQLite table</strong> for fast sorted queries</li>
-      <li>Built a <strong>reverse search index</strong> — O(k×m) lookup instead of scanning the full paper database</li>
-      <li>Replaced React + Babel (in-browser transpilation) with <strong>vanilla ES6</strong> — no build step, faster load</li>
-      <li>Modernized HTML/CSS with custom properties, responsive layout, and no external frameworks</li>
-      <li>Switched HTTP client from urllib/requests to <strong>httpx</strong></li>
+      <li>Replaced LinearSVC with <strong>LogisticRegression</strong> — multithreaded BLAS, faster on Apple Silicon</li>
+      <li>In-memory caches for features, sorted metas, rank results, and search index — auto-invalidated on file change</li>
+      <li>Paper timestamps migrated from SqliteDict blobs to a <strong>proper SQLite table</strong> for fast sorted queries</li>
+      <li>Built a <strong>reverse search index</strong> — O(k×m) lookup instead of full DB scan</li>
+      <li>Replaced React + Babel (in-browser transpile) with <strong>vanilla ES6</strong> — no build step, faster load</li>
+      <li>Complete frontend redesign: two-panel app shell, dark mode, Inter font, command palette (⌘K)</li>
+      <li>HTTP client switched from urllib/requests to <strong>httpx</strong></li>
       <li>Dependency management via <strong>uv</strong>, served with <strong>gunicorn</strong></li>
     </ul>
   </details>
