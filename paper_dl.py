@@ -68,8 +68,12 @@ def _find_main_tex(directory: Path) -> Path | None:
     """
     Return the most likely root .tex file in directory.
 
-    Heuristic: prefer files containing \\documentclass + \\begin{document}.
-    Among those, pick the largest (most likely to be the root, not an appendix).
+    Priority (descending):
+      1. has \\begin{document}  AND  \\documentclass  → perfect root
+      2. has \\begin{document}  only                  → split-preamble root
+      3. has \\documentclass    only                  → preamble file (avoid)
+      4. neither                                      → section fragment (avoid)
+    Within each tier, largest file wins.
     """
     tex_files = [f for f in directory.rglob('*.tex')
                  if not f.name.startswith('.')]
@@ -81,9 +85,9 @@ def _find_main_tex(directory: Path) -> Path | None:
             text = f.read_text(errors='ignore')
         except OSError:
             return (0, 0, 0)
-        has_docclass = int(r'\documentclass' in text)
         has_begin    = int(r'\begin{document}' in text)
-        return (has_docclass, has_begin, f.stat().st_size)
+        has_docclass = int(r'\documentclass'   in text)
+        return (has_begin, has_docclass, f.stat().st_size)
 
     return max(tex_files, key=score)
 
@@ -102,7 +106,7 @@ def download_and_convert(pid: str, force: bool = False) -> Path:
             'pandoc not found — install with: brew install pandoc'
         )
 
-    out_dir = PAPERS_DIR / pid
+    out_dir = (PAPERS_DIR / pid).resolve()
     out_md  = out_dir / 'paper.md'
 
     if out_md.exists() and not force:
