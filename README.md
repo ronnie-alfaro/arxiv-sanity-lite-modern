@@ -2,7 +2,7 @@
 
 A lightweight arxiv paper recommender. Fetches new papers daily from the arxiv API, lets you tag papers of interest, and trains a logistic regression classifier over TF-IDF features of paper abstracts to surface personalized recommendations for each of your tags.
 
-Originally developed by [@karpathy](https://twitter.com/karpathy). This is a modernized fork maintained by R.
+Originally developed by [@karpathy](https://twitter.com/karpathy). This is a modernized fork maintained by R — with a fully redesigned UI: two-panel app shell, dark mode, command palette, and Inter typography.
 
 ---
 
@@ -279,13 +279,38 @@ serve.py         ──→  Flask web server (loads features into memory, ranks 
 
 Jinja2 templates in `templates/`, styles in `static/style.css`. No framework, no build step.
 
-- CSS custom properties design system — easy to retheme by editing `:root` variables in `style.css`
-- Responsive layout with breakpoints at 640px and 420px
-- `static/paper_list.js` — vanilla ES6, replaces the original React 16 + in-browser Babel setup
-  - Paper cards rendered client-side from JSON injected into the page
-  - Tag add/remove via `fetch()` — no page reloads
+**Layout — two-panel app shell**
+
+- Fixed 220px dark sidebar: logo, search trigger, nav links, user tag list, theme toggle
+- Scrollable content area fills the rest; `margin-left` on `.main` — no JS needed for layout
+- Mobile (≤768px): sidebar collapses off-canvas, hamburger button + backdrop overlay
+
+**Theming**
+
+- `oklch()` color system — perceptually uniform, easy to adjust hue/chroma across the full palette
+- `data-theme="light|dark"` on `<html>`, toggled by the sidebar footer button and persisted to `localStorage`
+- Theme attribute set by an inline `<script>` in `<head>` before CSS parses — no flash of unstyled content
+- Inter loaded from Google Fonts with `font-display: swap`
+
+**Command palette (⌘K / Ctrl+K)**
+
+- Full-screen overlay with blur backdrop and slide-in animation
+- Submits to `/?q=…` on Enter; also exposes quick-access links (Recommended, Recent, Random)
+- Closes on Escape or clicking the backdrop
+
+**Paper cards**
+
+- Borderless ruled list: `gap: 1px` between cards, container background acts as divider
+- Abstracts clamped to 3 lines with CSS `-webkit-line-clamp`; click to expand in-place
+- Tag add/remove via `fetch()` — no page reloads
+- Classifier weight chips (positive/negative) togglable in the feed
+
+**JS**
+
+- `static/paper_list.js` — vanilla ES6, ~260 lines
+  - `renderSidebarTags()` populates the sidebar tag list from the page-injected `TAGS` array
+  - `renderPaperList()` renders cards from the page-injected `PAPERS` array
   - Pagination via `URLSearchParams`
-- `/inspect` page is fully server-rendered — no JS required
 
 ---
 
@@ -297,8 +322,10 @@ Jinja2 templates in `templates/`, styles in `static/style.css`. No framework, no
 | Metas storage    | SqliteDict pickle blobs                     | Proper `sqlite3` table — native SQL sorts   |
 | Search           | O(n) full scan + substring `.count()`       | Inverted index, word-boundary tokenization  |
 | Ranking cache    | None — retrained on every request           | In-memory cache keyed by tags fingerprint   |
-| Frontend         | React 16 + Babel CDN (in-browser transpile) | Vanilla ES6                                 |
-| CSS              | Plain stylesheet                            | CSS custom properties, responsive layout    |
+| Frontend JS      | React 16 + Babel CDN (in-browser transpile) | Vanilla ES6, ~260 lines                     |
+| UI               | Single-column, flat stylesheet              | Two-panel app shell, dark mode, ⌘K palette  |
+| Color system     | Plain hex values                            | `oklch()` — perceptually uniform, themeable |
+| Typography       | System UI stack                             | Inter (Google Fonts) + system UI fallback   |
 | HTTP client      | `urllib.request` / `requests`               | `httpx`                                     |
 | File I/O         | `os.path` strings                           | `pathlib.Path` throughout                   |
 | Server           | Flask dev server                            | gunicorn                                    |
