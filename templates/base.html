@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>arxiv sanity</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <script>const CURRENT_USER = {{ user | tojson }};</script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+
+<header class="site-header">
+  <div class="header-inner">
+    <a href="/" class="site-title">arxiv sanity</a>
+    <nav class="site-nav">
+      <a href="/profile" class="nav-link">{{ 'profile' if user else 'log in' }}</a>
+      <a href="/stats"   class="nav-link">stats</a>
+      <a href="/about"   class="nav-link">about</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page-wrap">
+  {% block content %}{% endblock %}
+</div>
+
+{% block scripts %}{% endblock %}
+</body>
+</html>

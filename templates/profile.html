@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="profile-card">
+
+  {% if user %}
+
+  <h1>Profile</h1>
+  <p class="logged-in-as">Logged in as <strong>{{ user }}</strong></p>
+
+  <div class="profile-section">
+    <h2>Email recommendations</h2>
+    <p>
+      Receive daily paper recommendations by email based on your tags.
+      Enter your address below, or leave it blank to stop emails.
+    </p>
+    <form action="{{ url_for('register_email') }}" method="post">
+      <div class="form-field">
+        <label for="email">Email address</label>
+        <input type="text" class="form-input" id="email" name="email"
+               placeholder="you@example.com" value="{{ email }}">
+      </div>
+      <button type="submit" class="btn-submit">Save</button>
+    </form>
+  </div>
+
+  <div class="profile-section">
+    <a href="{{ url_for('logout') }}" class="link-btn">Log out</a>
+  </div>
+
+  {% else %}
+
+  <h1>Log in</h1>
+
+  <div class="profile-notice">
+    <strong>No passwords!</strong> arxiv sanity uses username-only accounts.
+    Log in with any username — share it with friends to share a library,
+    or keep it private by choosing something unique.
+  </div>
+
+  <form action="/login" method="POST">
+    <div class="form-field">
+      <label for="username">Username</label>
+      <input class="form-input" type="text" id="username" name="username"
+             placeholder="choose any username" autofocus>
+    </div>
+    <button type="submit" class="btn-submit">Log in</button>
+  </form>
+
+  {% endif %}
+
+</div>
+{% endblock %}

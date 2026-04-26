@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="inspect-paper">
+  <h1><a href="https://arxiv.org/abs/{{ paper.id }}" target="_blank" rel="noopener">{{ paper.title }}</a></h1>
+  <div class="paper-meta">
+    <span class="paper-authors">{{ paper.authors }}</span>
+    <span class="meta-sep">·</span>
+    <span class="paper-date">{{ paper.time }}</span>
+    <span class="meta-sep">·</span>
+    <span class="paper-arxiv-tags">{{ paper.tags }}</span>
+  </div>
+  <p class="paper-abstract">{{ paper.summary }}</p>
+</div>
+
+<div class="inspect-words">
+  <h2>tfidf token weights</h2>
+  <p class="svm-desc">{{ words_desc }}</p>
+  <table class="word-table">
+    <thead>
+      <tr>
+        <th>word</th>
+        <th>tfidf weight</th>
+        <th>idf</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for w in words %}
+      <tr>
+        <td>{{ w.word }}</td>
+        <td><span class="word-weight {{ 'pos' if w.weight > 0 else 'neg' }}">{{ "%.4f" | format(w.weight) }}</span></td>
+        <td>{{ "%.3f" | format(w.idf) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% endblock %}

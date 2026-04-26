@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+
+{% block head %}
+<script>
+  const PAPERS  = {{ papers  | tojson }};
+  const TAGS    = {{ tags    | tojson }};
+  const WORDS   = {{ words   | tojson }};
+  const WORDS_DESC = {{ words_desc | tojson }};
+  const GVARS   = {{ gvars   | tojson }};
+</script>
+{% endblock %}
+
+{% block content %}
+
+{% if not user %}
+<div class="login-notice">
+  You're not logged in — <a href="/profile">log in</a> to tag papers and get personalised recommendations.
+</div>
+{% endif %}
+
+<!-- Filter / search panel -->
+<div class="controls-panel">
+  <form action="/" method="get" id="main-form">
+    <div class="search-bar">
+      <input name="q" type="text" id="qfield"
+             value="{{ gvars.search_query }}"
+             placeholder="Search by keyword, author, or topic…"
+             autocomplete="off">
+    </div>
+
+    <div class="filter-row">
+      <div class="filter-group">
+        <label for="rank_select">Rank by</label>
+        <select name="rank" id="rank_select">
+          <option value="time"   {% if gvars.rank == 'time'   %}selected{% endif %}>recent</option>
+          <option value="tags"   {% if gvars.rank == 'tags'   %}selected{% endif %}>tags</option>
+          <option value="pid"    {% if gvars.rank == 'pid'    %}selected{% endif %}>similar to</option>
+          <option value="random" {% if gvars.rank == 'random' %}selected{% endif %}>random</option>
+          <option value="search" {% if gvars.rank == 'search' %}selected{% endif %}>search</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label for="tags_field">Tags</label>
+        <input name="tags" type="text" id="tags_field"
+               value="{{ gvars.tags }}" placeholder="e.g. nlp">
+      </div>
+
+      <div class="filter-group">
+        <label for="pid_field">Paper ID</label>
+        <input name="pid" type="text" id="pid_field"
+               value="{{ gvars.pid }}" placeholder="e.g. 2301.00001">
+      </div>
+
+      <div class="filter-group">
+        <label for="time_filter_field">Days</label>
+        <input name="time_filter" type="text" id="time_filter_field"
+               value="{{ gvars.time_filter }}" placeholder="e.g. 7">
+      </div>
+
+      <div class="filter-group">
+        <label for="svm_c_field">SVM C</label>
+        <input name="svm_c" type="text" id="svm_c_field"
+               value="{{ gvars.svm_c }}">
+      </div>
+
+      <div class="filter-group">
+        <label for="skip_have_select">Hide tagged</label>
+        <select name="skip_have" id="skip_have_select">
+          <option value="no"  {% if gvars.skip_have == 'no'  %}selected{% endif %}>no</option>
+          <option value="yes" {% if gvars.skip_have == 'yes' %}selected{% endif %}>yes</option>
+        </select>
+      </div>
+
+      <button type="submit" class="btn-primary">Apply</button>
+    </div>
+  </form>
+
+  <div class="shortcuts">
+    <span class="shortcuts-label">Quick</span>
+    <a class="shortcut-link" href="/?rank=tags&tags=all&time_filter=7&skip_have=yes">Recommended · 7 days</a>
+    <a class="shortcut-link" href="/?rank=tags&tags=all&time_filter=3&skip_have=yes">Recommended · 3 days</a>
+    <a class="shortcut-link" href="/?rank=time">Recent</a>
+    <a class="shortcut-link" href="/?rank=random&time_filter=7">Random · 7 days</a>
+  </div>
+</div>
+
+<!-- User tag shelf -->
+{% if user and tags %}
+<div id="tag-shelf" class="tag-shelf"></div>
+{% endif %}
+
+<!-- SVM word inspector (hidden until user clicks inspect) -->
+{% if user and words %}
+<div id="svm-section" class="svm-section" style="display:none"></div>
+{% endif %}
+
+<!-- Paper list -->
+<div id="paper-list" class="paper-list"></div>
+
+<!-- Pagination -->
+<div class="pagination">
+  <button class="page-btn" onclick="movePage(-1)">← Previous</button>
+  <span class="page-info">Page {{ gvars.page_number }}</span>
+  <button class="page-btn" onclick="movePage(1)">Next →</button>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='paper_list.js') }}"></script>
+{% endblock %}
