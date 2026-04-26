@@ -136,6 +136,8 @@ function renderCard(p) {
         <div class="paper-actions">
           <a href="${similarUrl}" class="paper-action">similar</a>
           <a href="${inspectUrl}" class="paper-action">inspect</a>
+          <button class="paper-action dl-btn" data-pid="${esc(p.id)}"
+                  onclick="downloadMd(this)" title="Download LaTeX source as Markdown">↓ md</button>
         </div>
       </div>
     </article>`;
@@ -210,6 +212,35 @@ function closeAddInput(inp) {
   inp.style.display = 'none';
   const btn = inp.previousElementSibling;
   if (btn?.classList.contains('tag-add-btn')) btn.style.display = '';
+}
+
+// ── Paper download (LaTeX → Markdown) ─────────────────────────────────────
+
+async function downloadMd(btn) {
+  const pid = btn.dataset.pid;
+  btn.textContent = '…';
+  btn.disabled = true;
+  btn.style.color = 'var(--text-3)';
+
+  try {
+    const res  = await fetch(`/download/${encodeURIComponent(pid)}`);
+    const data = await res.json();
+    if (data.status === 'ok') {
+      btn.textContent = '✓ md';
+      btn.style.color = 'var(--green)';
+      btn.title = `Saved to ${data.path}`;
+    } else {
+      btn.textContent = '✗ md';
+      btn.style.color = 'var(--red)';
+      btn.title = data.msg;
+      console.warn('download error:', data.msg);
+    }
+  } catch (err) {
+    btn.textContent = '✗ md';
+    btn.style.color = 'var(--red)';
+    btn.title = String(err);
+  }
+  btn.disabled = false;
 }
 
 // ── Pagination ─────────────────────────────────────────────────────────────

@@ -551,6 +551,20 @@ def logout():
     return redirect(url_for('profile'))
 
 # -----------------------------------------------------------------------------
+# paper download (LaTeX source → Markdown via pandoc)
+
+@app.route('/download/<pid>')
+def download_paper(pid):
+    if not re.match(r'^\d{4}\.\d{4,5}(v\d+)?$', pid):
+        return {'status': 'error', 'msg': 'invalid pid'}, 400
+    try:
+        from paper_dl import download_and_convert
+        path = download_and_convert(pid)
+        return {'status': 'ok', 'path': str(path)}
+    except Exception as exc:
+        return {'status': 'error', 'msg': str(exc)}, 500
+
+# -----------------------------------------------------------------------------
 # user settings
 
 @app.route('/register_email', methods=['POST'])

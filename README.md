@@ -15,6 +15,7 @@ Originally developed by [@karpathy](https://twitter.com/karpathy). This is a mod
 - Rank papers by recency, recommendation score, similarity to a specific paper, or randomly
 - Filter results by time window (last 1 / 6 / 12 / 24 / 48 / 72 / 96 hours)
 - Hide papers you have already tagged to focus on new discoveries
+- **Download any paper as Markdown** — fetches the arxiv LaTeX source, converts via pandoc; math preserved as `$...$`, figures saved alongside the `.md` file
 - Optional daily email digests of top recommendations via SendGrid
 - Optional paper thumbnail previews (requires ImageMagick)
 
@@ -133,6 +134,17 @@ uv run send_emails.py
 ```bash
 uv run thumb_daemon.py
 ```
+
+**Download a paper's LaTeX source as Markdown** (requires `pandoc` — `brew install pandoc`):
+
+```bash
+uv run paper_dl.py 2301.00001            # download + convert
+uv run paper_dl.py 2301.00001 --force    # re-download even if already done
+uv run paper_dl.py --list                # list all converted papers
+```
+
+Output is saved to `data/papers/<pid>/paper.md` with figures in `data/papers/<pid>/figures/`.
+The web UI exposes a **"↓ md"** button on every paper card that calls `GET /download/<pid>`.
 
 ---
 
@@ -275,6 +287,34 @@ serve.py         ──→  Flask web server (loads features into memory, ranks 
 
 **Search:** Inverted index `{word: {pid: score}}` built from titles, authors, and abstracts. Scoring weights: title tokens ×20, author tokens ×10, abstract tokens up to ×3. Lookup is O(k×m) where k = query terms and m = average posting list length, vs O(n) full scan in the original.
 
+### Paper download pipeline (`paper_dl.py`)
+
+Converts any indexed paper from arxiv LaTeX source to Markdown in four steps:
+
+```
+arxiv.org/src/<pid>   (tar.gz of LaTeX source)
+        │
+        ▼
+  unpack archive      (handles tar.gz, plain tar, bare .tex, gzip-only)
+        │
+        ▼
+  detect root .tex    (scores on \documentclass + \begin{document} + file size)
+        │
+        ▼
+  pandoc conversion   → data/papers/<pid>/paper.md
+                        data/papers/<pid>/figures/   (images referenced inline)
+```
+
+**Why LaTeX source and not PDF?** arxiv provides the full LaTeX source for nearly all modern papers. Converting LaTeX → Markdown via pandoc preserves:
+- Mathematical equations as `$...$` / `$$...$$` (MathJax-compatible, readable by LLMs)
+- Section headings, lists, tables
+- Figure references with extracted image files at relative paths
+- Bibliography entries
+
+PDF → Markdown would lose all of the above for multi-column academic layouts.
+
+**Output format** — `paper.md` is a self-contained Markdown file. Open the `data/papers/<pid>/` folder in Obsidian, Typora, or any Markdown viewer to see figures rendered inline. Feed `paper.md` to any LLM for summarisation.
+
 ### Frontend
 
 Jinja2 templates in `templates/`, styles in `static/style.css`. No framework, no build step.
@@ -344,6 +384,7 @@ arxiv-sanity-lite-modern/
 ├── compute.py              # Trains TF-IDF vectorizer, saves features
 ├── send_emails.py          # Sends daily recommendation digests
 ├── thumb_daemon.py         # Downloads PDFs and generates thumbnails
+├── paper_dl.py             # Downloads arxiv LaTeX source → Markdown via pandoc
 ├── main.py                 # Entrypoint stub
 ├── requirements.txt        # Pinned dependencies (pip fallback)
 ├── pyproject.toml          # Project metadata and dependencies (uv)
@@ -356,7 +397,11 @@ arxiv-sanity-lite-modern/
 │   ├── style.css           # CSS custom properties design system
 │   ├── paper_list.js       # Vanilla ES6 — paper cards, tag interactions
 │   └── thumb/              # Generated paper thumbnails (gitignored)
-└── data/                   # SQLite databases and feature pickle (gitignored)
+├── data/                   # SQLite databases and feature pickle (gitignored)
+│   └── papers/<pid>/       # Downloaded Markdown conversions (gitignored)
+│       ├── paper.md
+│       └── figures/
+└── CLAUDE.md
 ```
 
 ---

@@ -1,0 +1,227 @@
+"""
+Downloads the LaTeX source of an arxiv paper and converts it to Markdown via pandoc.
+
+Usage:
+    uv run paper_dl.py 2301.00001
+    uv run paper_dl.py 2301.00001 --force      # re-download even if already done
+    uv run paper_dl.py --list                  # show all downloaded papers
+
+Output layout:
+    data/papers/<pid>/paper.md
+    data/papers/<pid>/figures/   (images extracted by pandoc, if any)
+
+Requires pandoc: brew install pandoc
+"""
+
+import argparse
+import gzip
+import io
+import logging
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+import httpx
+
+from aslite.db import DATA_DIR
+
+log = logging.getLogger(__name__)
+
+PAPERS_DIR = DATA_DIR / 'papers'
+ARXIV_SRC_URL = 'https://arxiv.org/src/{pid}'
+
+
+# ── Source unpacking ───────────────────────────────────────────────────────────
+
+def _unpack(raw: bytes, dest: Path) -> None:
+    """Unpack arxiv source bytes into dest directory."""
+    is_gzip = raw[:2] == b'\x1f\x8b'
+
+    if is_gzip:
+        try:
+            with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as tf:
+                tf.extractall(dest)
+            return
+        except tarfile.TarError:
+            # gzip but not a tar — single compressed .tex file
+            (dest / 'main.tex').write_bytes(gzip.decompress(raw))
+            return
+
+    # plain tar (no gzip)
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as tf:
+            tf.extractall(dest)
+        return
+    except tarfile.TarError:
+        pass
+
+    # bare .tex or unknown — write as-is and let pandoc try
+    (dest / 'main.tex').write_bytes(raw)
+
+
+# ── Main .tex detection ────────────────────────────────────────────────────────
+
+def _find_main_tex(directory: Path) -> Path | None:
+    """
+    Return the most likely root .tex file in directory.
+
+    Heuristic: prefer files containing \\documentclass + \\begin{document}.
+    Among those, pick the largest (most likely to be the root, not an appendix).
+    """
+    tex_files = [f for f in directory.rglob('*.tex')
+                 if not f.name.startswith('.')]
+    if not tex_files:
+        return None
+
+    def score(f: Path) -> tuple:
+        try:
+            text = f.read_text(errors='ignore')
+        except OSError:
+            return (0, 0, 0)
+        has_docclass = int(r'\documentclass' in text)
+        has_begin    = int(r'\begin{document}' in text)
+        return (has_docclass, has_begin, f.stat().st_size)
+
+    return max(tex_files, key=score)
+
+
+# ── Core conversion ────────────────────────────────────────────────────────────
+
+def download_and_convert(pid: str, force: bool = False) -> Path:
+    """
+    Download the arxiv LaTeX source for *pid* and convert to Markdown.
+
+    Returns the path to the generated paper.md.
+    Raises ValueError / RuntimeError on unrecoverable errors.
+    """
+    if shutil.which('pandoc') is None:
+        raise RuntimeError(
+            'pandoc not found — install with: brew install pandoc'
+        )
+
+    out_dir = PAPERS_DIR / pid
+    out_md  = out_dir / 'paper.md'
+
+    if out_md.exists() and not force:
+        log.info('%s: already converted at %s', pid, out_md)
+        return out_md
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # ── Fetch source ──────────────────────────────────────────────────────────
+    url = ARXIV_SRC_URL.format(pid=pid)
+    log.info('%s: fetching %s', pid, url)
+    with httpx.Client(follow_redirects=True, timeout=120) as client:
+        resp = client.get(url)
+    resp.raise_for_status()
+
+    ct = resp.headers.get('content-type', '')
+    log.info('%s: content-type=%r  size=%d bytes', pid, ct, len(resp.content))
+
+    if 'pdf' in ct.lower() and resp.content[:4] == b'%PDF':
+        raise ValueError(
+            f'{pid}: only a compiled PDF is available — no LaTeX source on arxiv'
+        )
+
+    # ── Unpack into temp dir ──────────────────────────────────────────────────
+    with tempfile.TemporaryDirectory(prefix='arxiv_dl_') as tmp:
+        work = Path(tmp)
+        _unpack(resp.content, work)
+
+        main_tex = _find_main_tex(work)
+        if main_tex is None:
+            raise FileNotFoundError(f'{pid}: no .tex files found in source archive')
+        log.info('%s: main .tex → %s', pid, main_tex.relative_to(work))
+
+        # ── Run pandoc ────────────────────────────────────────────────────────
+        figures_dir = out_dir / 'figures'
+        cmd = [
+            'pandoc', main_tex.name,
+            '--from', 'latex',
+            '--to', 'markdown',
+            '--extract-media', str(figures_dir),
+            '--wrap=none',
+            '--standalone',
+            '-o', str(out_md),
+        ]
+        log.info('%s: running pandoc', pid)
+        result = subprocess.run(
+            cmd,
+            cwd=str(main_tex.parent),
+            capture_output=True,
+            text=True,
+        )
+
+        if result.stderr:
+            # pandoc writes warnings to stderr even on success
+            log.debug('%s: pandoc stderr:\n%s', pid, result.stderr[:800])
+
+        if result.returncode != 0 and not out_md.exists():
+            raise RuntimeError(
+                f'pandoc exited {result.returncode}: {result.stderr[:300]}'
+            )
+
+    log.info('%s: ✓  %s', pid, out_md)
+    return out_md
+
+
+# ── CLI ────────────────────────────────────────────────────────────────────────
+
+def _cmd_list() -> None:
+    if not PAPERS_DIR.exists():
+        print('No papers downloaded yet.')
+        return
+    papers = sorted(
+        p for p in PAPERS_DIR.iterdir()
+        if (p / 'paper.md').exists()
+    )
+    if not papers:
+        print('No papers downloaded yet.')
+        return
+    for p in papers:
+        md   = p / 'paper.md'
+        figs = list((p / 'figures').glob('*')) if (p / 'figures').exists() else []
+        size = md.stat().st_size
+        print(f'{p.name:<20}  {size/1024:>7.1f} KB  {len(figs)} figure(s)')
+
+
+if __name__ == '__main__':
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(levelname)s  %(message)s',
+        datefmt='%H:%M:%S',
+    )
+
+    parser = argparse.ArgumentParser(
+        description='Download arxiv LaTeX source and convert to Markdown'
+    )
+    parser.add_argument('pid', nargs='?', help='arxiv paper ID, e.g. 2301.00001')
+    parser.add_argument('--force', action='store_true',
+                        help='Re-download and re-convert even if paper.md exists')
+    parser.add_argument('--list', action='store_true',
+                        help='List all already-converted papers')
+    parser.add_argument('--out-dir', default=None,
+                        help='Override base output directory (default: data/papers/)')
+    args = parser.parse_args()
+
+    if args.list:
+        _cmd_list()
+        sys.exit(0)
+
+    if not args.pid:
+        parser.error('pid is required unless --list is used')
+
+    if args.out_dir:
+        # monkey-patch PAPERS_DIR for the override case
+        import paper_dl as _self
+        _self.PAPERS_DIR = Path(args.out_dir)
+
+    try:
+        out = download_and_convert(args.pid, force=args.force)
+        print(f'Saved → {out}')
+    except Exception as exc:
+        log.error('%s', exc)
+        sys.exit(1)

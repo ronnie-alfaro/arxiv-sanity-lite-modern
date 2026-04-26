@@ -43,6 +43,15 @@ uv run send_emails.py
 uv run thumb_daemon.py
 ```
 
+**Download a paper's LaTeX source and convert to Markdown** (requires `pandoc`):
+```bash
+uv run paper_dl.py 2301.00001            # download and convert
+uv run paper_dl.py 2301.00001 --force    # re-download even if already done
+uv run paper_dl.py --list                # show all converted papers
+```
+Output: `data/papers/<pid>/paper.md` with figures in `data/papers/<pid>/figures/`.
+The web UI also exposes a "↓ md" button on each paper card (`GET /download/<pid>`).
+
 ## Architecture
 
 ### Data pipeline
@@ -67,6 +76,16 @@ On first run after upgrade, `migrate_metas_from_sqlitedict()` auto-migrates old 
 - **Ranking modes**: `time`, `search`, `tags`, `pid` (nearest-neighbour), `random`.
 - **In-memory caches**: features reloaded on `features.p` mtime change; rank results cached per `(user, tags_fingerprint, C)`; sorted metas cached on `metas.db` mtime change; inverted search index cached on `papers.db` mtime change; thumbnail set cached on `static/thumb/` mtime change. All caches invalidated automatically when source files change.
 - **Classifier**: `LogisticRegression(solver='lbfgs')` — multithreaded BLAS, faster than LinearSVC on Apple Silicon.
+- **`GET /download/<pid>`** — downloads arxiv LaTeX source, converts to Markdown via pandoc, saves to `data/papers/<pid>/paper.md`. Returns `{"status": "ok", "path": "..."}` or `{"status": "error", "msg": "..."}`.
+
+### Paper download pipeline (`paper_dl.py`)
+
+Standalone script (also imported by `serve.py`):
+
+1. Fetches `https://arxiv.org/src/<pid>` — arxiv returns a `.tar.gz` of the LaTeX source
+2. Unpacks the archive; handles tar.gz, plain tar, bare .tex, and gzip-only edge cases
+3. Detects the root `.tex` file by scoring on `\documentclass` + `\begin{document}` presence and file size
+4. Runs `pandoc <main.tex> --from latex --to markdown --extract-media=figures` — math preserved as `$...$`/`$$...$$`, figures extracted to `data/papers/<pid>/figures/` and referenced as relative paths in the Markdown
 
 ### Frontend
 

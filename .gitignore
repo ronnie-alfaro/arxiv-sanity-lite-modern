@@ -1,5 +1,5 @@
 # ── Runtime data ──────────────────────────────────────────────
-data/
+data/        # includes data/papers/<pid>/ — LaTeX→Markdown downloads
 tmp/
 recco/
 
