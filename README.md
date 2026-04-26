@@ -1,4 +1,4 @@
-# arxiv-sanity-lite
+# arxiv-sanity-lite-modern
 
 A lightweight arxiv paper recommender. Fetches new papers daily from the arxiv API, lets you tag papers of interest, and trains a logistic regression classifier over TF-IDF features of paper abstracts to surface personalized recommendations for each of your tags.
 
@@ -11,7 +11,10 @@ Originally developed by [@karpathy](https://twitter.com/karpathy). This is a mod
 - Periodically fetches new CS/AI/ML papers from arxiv across configurable categories
 - Full-text search over titles, authors, and abstracts using an inverted index
 - Tag papers to train per-tag recommendation models (one per tag, trained on demand)
+- Delete tags you no longer need
 - Rank papers by recency, recommendation score, similarity to a specific paper, or randomly
+- Filter results by time window (last 1 / 6 / 12 / 24 / 48 / 72 / 96 hours)
+- Hide papers you have already tagged to focus on new discoveries
 - Optional daily email digests of top recommendations via SendGrid
 - Optional paper thumbnail previews (requires ImageMagick)
 
@@ -35,7 +38,15 @@ Originally developed by [@karpathy](https://twitter.com/karpathy). This is a mod
 uv sync
 ```
 
-**2. (Recommended) Generate a persistent secret key**
+**2. Create the data directory**
+
+All databases and feature files live here. Must exist before first run.
+
+```bash
+mkdir -p data
+```
+
+**3. (Recommended) Generate a persistent secret key**
 
 Without this, sessions are signed with a default dev key and will be invalidated on every restart.
 
@@ -43,7 +54,7 @@ Without this, sessions are signed with a default dev key and will be invalidated
 python -c "import secrets; print(secrets.token_urlsafe(16))" > secret_key.txt
 ```
 
-**3. Run**
+**4. Run**
 
 ```bash
 bash run.sh
@@ -92,11 +103,24 @@ uv run arxiv_daemon.py --num 2000
 # exits 0 if new papers were found, 1 if nothing changed
 ```
 
+| Argument        | Default | Description                                                                 |
+|-----------------|---------|-----------------------------------------------------------------------------|
+| `--num`         | `100`   | Maximum number of papers to fetch                                           |
+| `--start`       | `0`     | Start offset into the arxiv API result list                                 |
+| `--break-after` | `3`     | Stop early after this many consecutive batches with no new papers; `0` = disabled |
+
 **Recompute TF-IDF features:**
 
 ```bash
 uv run compute.py
 ```
+
+| Argument      | Default   | Description                                                          |
+|---------------|-----------|----------------------------------------------------------------------|
+| `--num`       | `20000`   | Maximum number of TF-IDF vocabulary features to keep                |
+| `--min_df`    | `5`       | Ignore terms that appear in fewer than this many documents           |
+| `--max_df`    | `0.1`     | Ignore terms that appear in more than this fraction of documents     |
+| `--max_docs`  | `-1`      | Cap the number of documents used to train the vectorizer; `-1` = all|
 
 **Send recommendation emails** (requires SendGrid — see [Email setup](#email-setup)):
 
@@ -117,10 +141,10 @@ uv run thumb_daemon.py
 To keep the database fresh, run `arxiv_daemon.py` + `compute.py` on a schedule. Example crontab (every 30 minutes):
 
 ```cron
-*/30 * * * * cd /path/to/arxiv-sanity-lite && uv run arxiv_daemon.py --num 2000 && uv run compute.py
+*/30 * * * * cd /path/to/arxiv-sanity-lite-modern && uv run arxiv_daemon.py --num 2000 && uv run compute.py
 ```
 
-Or use `run.sh` directly if you want a full restart each time. Since `compute.py` is skipped when there are no new papers, the overhead on empty runs is minimal.
+Since `compute.py` is skipped when there are no new papers, the overhead on empty runs is minimal.
 
 ---
 
@@ -174,7 +198,7 @@ Replace or extend with any valid [arxiv category identifier](https://arxiv.org/c
 arxiv API
     │
     ▼
-arxiv_daemon.py  ──→  data/papers.db   (raw paper JSON, compressed)
+arxiv_daemon.py  ──→  data/papers.db   (raw paper JSON, zlib-compressed)
                  ──→  data/metas.db    (pid + timestamp, proper SQLite table)
     │
     ▼
@@ -195,7 +219,24 @@ serve.py         ──→  Flask web server (loads features into memory, ranks 
 
 `metas.db` is a dedicated SQLite table (not a SqliteDict blob) so that `ORDER BY time DESC` runs natively in C rather than unpickling every row in Python. On first run after upgrading from the original project, existing metas are migrated automatically.
 
+### TF-IDF vectorizer (`compute.py`)
+
+- **20,000 features** by default (tunable with `--num`)
+- **Unigrams + bigrams** (`ngram_range=(1, 2)`) over title, abstract, and author fields
+- Sublinear TF scaling, L2-normalised, English stop words removed
+- Saved as a sparse `float32` matrix — memory-efficient for large corpora
+
 ### Web server (`serve.py`)
+
+**Routes**
+
+| Route       | Description                                    |
+|-------------|------------------------------------------------|
+| `/`         | Main paper feed — all ranking modes            |
+| `/inspect`  | Per-paper TF-IDF weight breakdown              |
+| `/profile`  | Login / logout / email registration            |
+| `/stats`    | Database stats (paper count, date range, recent ingestion counts) |
+| `/about`    | About page                                     |
 
 **Ranking modes**
 
@@ -207,6 +248,19 @@ serve.py         ──→  Flask web server (loads features into memory, ranks 
 | `pid`    | Nearest-neighbour similarity to a specific paper               |
 | `random` | Shuffled — useful for discovery                                |
 
+**URL query parameters (main feed)**
+
+| Parameter     | Values / default   | Description                                              |
+|---------------|--------------------|----------------------------------------------------------|
+| `rank`        | `time` (default)   | Ranking mode: `time`, `search`, `tags`, `pid`, `random`  |
+| `q`           | —                  | Search query string (sets `rank=search` automatically)   |
+| `tags`        | —                  | Tag name(s), comma-separated, or `all`                   |
+| `pid`         | —                  | Paper ID for nearest-neighbour ranking                   |
+| `time_filter` | —                  | Show papers from last N days (1 / 0.25 / 0.5 / 1 / 2 / 3 / 4) |
+| `skip_have`   | `no`               | Set to `yes` to hide already-tagged papers               |
+| `svm_c`       | `0.01`             | LogisticRegression regularization strength (lower = stronger) |
+| `page_number` | `1`                | Page number (25 papers per page)                         |
+
 **In-memory caches** (all invalidated automatically on file mtime changes)
 
 | Cache          | Keyed by                      | Invalidated when          |
@@ -217,7 +271,7 @@ serve.py         ──→  Flask web server (loads features into memory, ranks 
 | Rank results   | `(user, tags_fingerprint, C)` | User edits tags           |
 | Thumbnail set  | `static/thumb/` mtime         | New thumbnails generated  |
 
-**Classifier:** `LogisticRegression(solver='lbfgs', n_jobs=-1)` — uses multithreaded BLAS, which is significantly faster than the original `LinearSVC` on Apple Silicon.
+**Classifier:** `LogisticRegression(C=0.01, max_iter=1000, solver='lbfgs', n_jobs=-1)` — uses multithreaded BLAS, which is significantly faster than the original `LinearSVC` on Apple Silicon.
 
 **Search:** Inverted index `{word: {pid: score}}` built from titles, authors, and abstracts. Scoring weights: title tokens ×20, author tokens ×10, abstract tokens up to ×3. Lookup is O(k×m) where k = query terms and m = average posting list length, vs O(n) full scan in the original.
 
@@ -256,13 +310,17 @@ Jinja2 templates in `templates/`, styles in `static/style.css`. No framework, no
 ## Project structure
 
 ```
-arxiv-sanity-lite/
+arxiv-sanity-lite-modern/
 ├── run.sh                  # fetch + compute + serve (all-in-one)
 ├── serve.py                # Flask application
 ├── arxiv_daemon.py         # Fetches papers from arxiv API
 ├── compute.py              # Trains TF-IDF vectorizer, saves features
 ├── send_emails.py          # Sends daily recommendation digests
 ├── thumb_daemon.py         # Downloads PDFs and generates thumbnails
+├── main.py                 # Entrypoint stub
+├── requirements.txt        # Pinned dependencies (pip fallback)
+├── pyproject.toml          # Project metadata and dependencies (uv)
+├── uv.lock                 # Locked dependency tree
 ├── aslite/
 │   ├── db.py               # All database access (papers, metas, tags, features)
 │   └── arxiv.py            # arxiv API client
@@ -271,8 +329,7 @@ arxiv-sanity-lite/
 │   ├── style.css           # CSS custom properties design system
 │   ├── paper_list.js       # Vanilla ES6 — paper cards, tag interactions
 │   └── thumb/              # Generated paper thumbnails (gitignored)
-├── data/                   # SQLite databases and feature pickle (gitignored)
-└── pyproject.toml          # Dependencies (uv)
+└── data/                   # SQLite databases and feature pickle (gitignored)
 ```
 
 ---
