@@ -211,20 +211,27 @@ def _cmd_all(since: datetime, force: bool, sleep: float) -> None:
     print(f'Found {len(pids)} papers since {since.date()} — '
           f'{already} already done, {len(todo)} to download.')
 
-    ok = failed = 0
+    ok = failed = skipped = 0
     for i, pid in enumerate(todo, 1):
         print(f'[{i}/{len(todo)}] {pid}', end=' ', flush=True)
         try:
             download_and_convert(pid, force=force)
             print('✓')
             ok += 1
+        except KeyboardInterrupt:
+            print('⏭  skipped  (Ctrl+C again during sleep to quit)')
+            skipped += 1
         except Exception as exc:
             print(f'✗  {exc}')
             failed += 1
         if i < len(todo):
-            time.sleep(sleep)
+            try:
+                time.sleep(sleep)
+            except KeyboardInterrupt:
+                print('\nAborted.')
+                break
 
-    print(f'\nDone — {ok} converted, {failed} failed.')
+    print(f'\nDone — {ok} converted, {failed} failed, {skipped} skipped.')
 
 
 def _cmd_list() -> None:
