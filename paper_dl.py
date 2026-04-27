@@ -97,12 +97,13 @@ def _find_main_tex(directory: Path) -> Path | None:
 
 # ── Core conversion ────────────────────────────────────────────────────────────
 
-def download_and_convert(pid: str, force: bool = False) -> Path:
+def download_and_convert(pid: str, force: bool = False, pandoc_timeout: int = 150) -> Path:
     """
     Download the arxiv LaTeX source for *pid* and convert to Markdown.
 
     Returns the path to the generated paper.md.
     Raises ValueError / RuntimeError on unrecoverable errors.
+    On pandoc timeout, writes a 'failed' marker so future --all runs skip it.
     """
     if shutil.which('pandoc') is None:
         raise RuntimeError(
@@ -154,13 +155,22 @@ def download_and_convert(pid: str, force: bool = False) -> Path:
             '--standalone',
             '-o', str(out_md),
         ]
-        log.info('%s: running pandoc', pid)
-        result = subprocess.run(
-            cmd,
-            cwd=str(main_tex.parent),
-            capture_output=True,
-            text=True,
-        )
+        log.info('%s: running pandoc (timeout=%ds)', pid, pandoc_timeout)
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=str(main_tex.parent),
+                capture_output=True,
+                text=True,
+                timeout=pandoc_timeout,
+            )
+        except subprocess.TimeoutExpired:
+            (out_dir / 'failed').write_text(
+                f'pandoc timeout after {pandoc_timeout}s\n'
+            )
+            raise RuntimeError(
+                f'pandoc timed out after {pandoc_timeout}s — marked as failed'
+            )
 
         if result.stderr:
             # pandoc writes warnings to stderr even on success
@@ -192,7 +202,7 @@ def _parse_date_range(spec: str) -> datetime:
     return datetime.now(tz=timezone.utc) - delta
 
 
-def _cmd_all(since: datetime, force: bool, sleep: float) -> None:
+def _cmd_all(since: datetime, force: bool, sleep: float, pandoc_timeout: int) -> None:
     """Download and convert all papers in the DB published since *since*."""
     cutoff = since.timestamp()
     with get_metas_db_conn() as conn:
@@ -206,16 +216,22 @@ def _cmd_all(since: datetime, force: bool, sleep: float) -> None:
         print('No papers found in that date range.')
         return
 
-    already = sum(1 for pid in pids if (PAPERS_DIR / pid / 'paper.md').exists())
-    todo = [pid for pid in pids if force or not (PAPERS_DIR / pid / 'paper.md').exists()]
+    already      = sum(1 for p in pids if (PAPERS_DIR / p / 'paper.md').exists())
+    prev_failed  = sum(1 for p in pids if not (PAPERS_DIR / p / 'paper.md').exists()
+                                       and (PAPERS_DIR / p / 'failed').exists())
+    todo = [p for p in pids if force or (
+        not (PAPERS_DIR / p / 'paper.md').exists()
+        and not (PAPERS_DIR / p / 'failed').exists()
+    )]
     print(f'Found {len(pids)} papers since {since.date()} — '
-          f'{already} already done, {len(todo)} to download.')
+          f'{already} done, {prev_failed} previously failed (skipped), '
+          f'{len(todo)} to download.')
 
     ok = failed = skipped = 0
     for i, pid in enumerate(todo, 1):
         print(f'[{i}/{len(todo)}] {pid}', end=' ', flush=True)
         try:
-            download_and_convert(pid, force=force)
+            download_and_convert(pid, force=force, pandoc_timeout=pandoc_timeout)
             print('✓')
             ok += 1
         except KeyboardInterrupt:
@@ -273,6 +289,8 @@ if __name__ == '__main__':
                         help="How far back to look with --all (e.g. '1w', '2m'). Default: 1w")
     parser.add_argument('--sleep', type=float, default=2.0, metavar='SECS',
                         help='Seconds to wait between downloads with --all (default: 2)')
+    parser.add_argument('--pandoc-timeout', type=int, default=150, metavar='SECS',
+                        help='Kill pandoc if it runs longer than this many seconds (default: 150)')
     parser.add_argument('--out-dir', default=None,
                         help='Override base output directory (default: data/papers/)')
     args = parser.parse_args()
@@ -290,14 +308,14 @@ if __name__ == '__main__':
             since = _parse_date_range(args.date_range)
         except argparse.ArgumentTypeError as exc:
             parser.error(str(exc))
-        _cmd_all(since, force=args.force, sleep=args.sleep)
+        _cmd_all(since, force=args.force, sleep=args.sleep, pandoc_timeout=args.pandoc_timeout)
         sys.exit(0)
 
     if not args.pid:
         parser.error('pid is required unless --list or --all is used')
 
     try:
-        out = download_and_convert(args.pid, force=args.force)
+        out = download_and_convert(args.pid, force=args.force, pandoc_timeout=args.pandoc_timeout)
         print(f'Saved → {out}')
     except Exception as exc:
         log.error('%s', exc)
