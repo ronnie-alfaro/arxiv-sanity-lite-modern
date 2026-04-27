@@ -264,7 +264,7 @@ def _parse_date_range(spec: str) -> datetime:
     return datetime.now(tz=timezone.utc) - delta
 
 
-def _cmd_all(since: datetime, force: bool, sleep: float, pandoc_timeout: int, html_threshold: int) -> None:
+def _cmd_all(since: datetime, force: bool, sleep: float, pandoc_timeout: int, html_threshold: int, limit: int) -> None:
     """Download and convert all papers in the DB published since *since*."""
     cutoff = since.timestamp()
     with get_metas_db_conn() as conn:
@@ -277,6 +277,8 @@ def _cmd_all(since: datetime, force: bool, sleep: float, pandoc_timeout: int, ht
     if not pids:
         print('No papers found in that date range.')
         return
+    if limit:
+        pids = pids[:limit]
 
     already      = sum(1 for p in pids if (PAPERS_DIR / p / 'paper.md').exists())
     prev_failed  = sum(1 for p in pids if not (PAPERS_DIR / p / 'paper.md').exists()
@@ -356,6 +358,8 @@ if __name__ == '__main__':
                         help='Kill pandoc if it runs longer than this many seconds (default: 150)')
     parser.add_argument('--html-threshold', type=int, default=HTML_THRESHOLD_BYTES, metavar='BYTES',
                         help='Use HTML→MD for sources larger than this (default: 1500000)')
+    parser.add_argument('--limit', type=int, default=50, metavar='N',
+                        help='Max papers to download with --all, newest first (default: 50). 0 = no limit')
     parser.add_argument('--out-dir', default=None,
                         help='Override base output directory (default: data/papers/)')
     args = parser.parse_args()
@@ -374,7 +378,8 @@ if __name__ == '__main__':
         except argparse.ArgumentTypeError as exc:
             parser.error(str(exc))
         _cmd_all(since, force=args.force, sleep=args.sleep,
-                 pandoc_timeout=args.pandoc_timeout, html_threshold=args.html_threshold)
+                 pandoc_timeout=args.pandoc_timeout, html_threshold=args.html_threshold,
+                 limit=args.limit)
         sys.exit(0)
 
     if not args.pid:
