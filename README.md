@@ -138,10 +138,21 @@ uv run thumb_daemon.py
 **Download a paper's LaTeX source as Markdown** (requires `pandoc` — `brew install pandoc`):
 
 ```bash
-uv run paper_dl.py 2301.00001            # download + convert
+uv run paper_dl.py 2301.00001            # download + convert a single paper
 uv run paper_dl.py 2301.00001 --force    # re-download even if already done
 uv run paper_dl.py --list                # list all converted papers
+uv run paper_dl.py --all                 # batch-download papers from last week (default)
+uv run paper_dl.py --all --date-range 2w # last 2 weeks
+uv run paper_dl.py --all --date-range 3m # last 3 months
+uv run paper_dl.py --all --force         # re-convert everything in range
 ```
+
+| Argument        | Default | Description                                                      |
+|-----------------|---------|------------------------------------------------------------------|
+| `--all`         | off     | Batch-download all not-yet-converted papers in the date range    |
+| `--date-range`  | `1w`    | How far back to look: `Xw` (weeks) or `Xm` (months)             |
+| `--sleep`       | `2`     | Seconds to wait between downloads (be polite to arxiv)           |
+| `--force`       | off     | Re-download and re-convert even if `paper.md` already exists     |
 
 Output is saved to `data/papers/<pid>/paper.md` with figures in `data/papers/<pid>/figures/`.
 The web UI exposes a **"↓ md"** button on every paper card that calls `GET /download/<pid>`.

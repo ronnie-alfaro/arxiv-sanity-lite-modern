@@ -17,16 +17,19 @@ import argparse
 import gzip
 import io
 import logging
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 
-from aslite.db import DATA_DIR
+from aslite.db import DATA_DIR, get_metas_db_conn
 
 log = logging.getLogger(__name__)
 
@@ -174,6 +177,56 @@ def download_and_convert(pid: str, force: bool = False) -> Path:
 
 # ── CLI ────────────────────────────────────────────────────────────────────────
 
+def _parse_date_range(spec: str) -> datetime:
+    """
+    Parse a date-range spec like '1w', '2m', '3w' into a cutoff datetime (UTC).
+    Raises argparse.ArgumentTypeError on bad input.
+    """
+    m = re.fullmatch(r'(\d+)([wm])', spec.strip().lower())
+    if not m:
+        raise argparse.ArgumentTypeError(
+            f"invalid date range {spec!r} — use e.g. '1w' (weeks) or '2m' (months)"
+        )
+    n, unit = int(m.group(1)), m.group(2)
+    delta = timedelta(weeks=n) if unit == 'w' else timedelta(days=n * 30)
+    return datetime.now(tz=timezone.utc) - delta
+
+
+def _cmd_all(since: datetime, force: bool, sleep: float) -> None:
+    """Download and convert all papers in the DB published since *since*."""
+    cutoff = since.timestamp()
+    with get_metas_db_conn() as conn:
+        rows = conn.execute(
+            'SELECT pid FROM metas WHERE time >= ? ORDER BY time DESC',
+            (cutoff,),
+        ).fetchall()
+
+    pids = [r[0] for r in rows]
+    if not pids:
+        print('No papers found in that date range.')
+        return
+
+    already = sum(1 for pid in pids if (PAPERS_DIR / pid / 'paper.md').exists())
+    todo = [pid for pid in pids if force or not (PAPERS_DIR / pid / 'paper.md').exists()]
+    print(f'Found {len(pids)} papers since {since.date()} — '
+          f'{already} already done, {len(todo)} to download.')
+
+    ok = failed = 0
+    for i, pid in enumerate(todo, 1):
+        print(f'[{i}/{len(todo)}] {pid}', end=' ', flush=True)
+        try:
+            download_and_convert(pid, force=force)
+            print('✓')
+            ok += 1
+        except Exception as exc:
+            print(f'✗  {exc}')
+            failed += 1
+        if i < len(todo):
+            time.sleep(sleep)
+
+    print(f'\nDone — {ok} converted, {failed} failed.')
+
+
 def _cmd_list() -> None:
     if not PAPERS_DIR.exists():
         print('No papers downloaded yet.')
@@ -207,21 +260,34 @@ if __name__ == '__main__':
                         help='Re-download and re-convert even if paper.md exists')
     parser.add_argument('--list', action='store_true',
                         help='List all already-converted papers')
+    parser.add_argument('--all', action='store_true',
+                        help='Download all not-yet-converted papers in the date range')
+    parser.add_argument('--date-range', default='1w', metavar='RANGE',
+                        help="How far back to look with --all (e.g. '1w', '2m'). Default: 1w")
+    parser.add_argument('--sleep', type=float, default=2.0, metavar='SECS',
+                        help='Seconds to wait between downloads with --all (default: 2)')
     parser.add_argument('--out-dir', default=None,
                         help='Override base output directory (default: data/papers/)')
     args = parser.parse_args()
+
+    if args.out_dir:
+        import paper_dl as _self
+        _self.PAPERS_DIR = Path(args.out_dir)
 
     if args.list:
         _cmd_list()
         sys.exit(0)
 
-    if not args.pid:
-        parser.error('pid is required unless --list is used')
+    if args.all:
+        try:
+            since = _parse_date_range(args.date_range)
+        except argparse.ArgumentTypeError as exc:
+            parser.error(str(exc))
+        _cmd_all(since, force=args.force, sleep=args.sleep)
+        sys.exit(0)
 
-    if args.out_dir:
-        # monkey-patch PAPERS_DIR for the override case
-        import paper_dl as _self
-        _self.PAPERS_DIR = Path(args.out_dir)
+    if not args.pid:
+        parser.error('pid is required unless --list or --all is used')
 
     try:
         out = download_and_convert(args.pid, force=args.force)
