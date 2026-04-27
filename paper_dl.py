@@ -34,7 +34,10 @@ from aslite.db import DATA_DIR, get_metas_db_conn
 log = logging.getLogger(__name__)
 
 PAPERS_DIR = DATA_DIR / 'papers'
-ARXIV_SRC_URL = 'https://arxiv.org/src/{pid}'
+ARXIV_SRC_URL  = 'https://arxiv.org/src/{pid}'
+ARXIV_HTML_URL = 'https://arxiv.org/html/{pid}'
+
+HTML_THRESHOLD_BYTES = 1_500_000  # default: use HTML path for sources larger than this
 
 
 # ── Source unpacking ───────────────────────────────────────────────────────────
@@ -95,11 +98,62 @@ def _find_main_tex(directory: Path) -> Path | None:
     return max(tex_files, key=score)
 
 
+# ── HTML fallback ──────────────────────────────────────────────────────────────
+
+def _convert_via_html(pid: str, out_md: Path, out_dir: Path, pandoc_timeout: int) -> None:
+    """Fetch the arxiv HTML rendering of *pid* and convert to Markdown via pandoc."""
+    url = ARXIV_HTML_URL.format(pid=pid)
+    log.info('%s: fetching HTML version %s', pid, url)
+    with httpx.Client(follow_redirects=True, timeout=120) as client:
+        resp = client.get(url)
+
+    if resp.status_code == 404:
+        raise ValueError(f'{pid}: no HTML version available on arxiv (404)')
+    resp.raise_for_status()
+
+    figures_dir = out_dir / 'figures'
+    cmd = [
+        'pandoc', '-',
+        '--from', 'html',
+        '--to', 'markdown',
+        '--extract-media', str(figures_dir),
+        '--wrap=none',
+        '--standalone',
+        '-o', str(out_md),
+    ]
+    log.info('%s: running pandoc (HTML→MD, timeout=%ds)', pid, pandoc_timeout)
+    try:
+        result = subprocess.run(
+            cmd,
+            input=resp.text,
+            capture_output=True,
+            text=True,
+            timeout=pandoc_timeout,
+        )
+    except subprocess.TimeoutExpired:
+        (out_dir / 'failed').write_text(f'pandoc HTML timeout after {pandoc_timeout}s\n')
+        raise RuntimeError(f'pandoc HTML conversion timed out after {pandoc_timeout}s')
+
+    if result.stderr:
+        log.debug('%s: pandoc stderr:\n%s', pid, result.stderr[:800])
+
+    if result.returncode != 0 and not out_md.exists():
+        raise RuntimeError(f'pandoc HTML conversion failed: {result.stderr[:300]}')
+
+
 # ── Core conversion ────────────────────────────────────────────────────────────
 
-def download_and_convert(pid: str, force: bool = False, pandoc_timeout: int = 150) -> Path:
+def download_and_convert(
+    pid: str,
+    force: bool = False,
+    pandoc_timeout: int = 150,
+    html_threshold: int = HTML_THRESHOLD_BYTES,
+) -> Path:
     """
     Download the arxiv LaTeX source for *pid* and convert to Markdown.
+
+    If the compressed source exceeds *html_threshold* bytes, fetches the arxiv
+    HTML rendering instead (faster pandoc, avoids macro-expansion hangs).
 
     Returns the path to the generated paper.md.
     Raises ValueError / RuntimeError on unrecoverable errors.
@@ -133,6 +187,14 @@ def download_and_convert(pid: str, force: bool = False, pandoc_timeout: int = 15
         raise ValueError(
             f'{pid}: only a compiled PDF is available — no LaTeX source on arxiv'
         )
+
+    # ── Large source → use HTML rendering instead ─────────────────────────────
+    if len(resp.content) > html_threshold:
+        log.info('%s: source %d bytes > threshold %d — using HTML path',
+                 pid, len(resp.content), html_threshold)
+        _convert_via_html(pid, out_md, out_dir, pandoc_timeout)
+        log.info('%s: ✓ (via HTML)  %s', pid, out_md)
+        return out_md
 
     # ── Unpack into temp dir ──────────────────────────────────────────────────
     with tempfile.TemporaryDirectory(prefix='arxiv_dl_') as tmp:
@@ -202,7 +264,7 @@ def _parse_date_range(spec: str) -> datetime:
     return datetime.now(tz=timezone.utc) - delta
 
 
-def _cmd_all(since: datetime, force: bool, sleep: float, pandoc_timeout: int) -> None:
+def _cmd_all(since: datetime, force: bool, sleep: float, pandoc_timeout: int, html_threshold: int) -> None:
     """Download and convert all papers in the DB published since *since*."""
     cutoff = since.timestamp()
     with get_metas_db_conn() as conn:
@@ -231,7 +293,8 @@ def _cmd_all(since: datetime, force: bool, sleep: float, pandoc_timeout: int) ->
     for i, pid in enumerate(todo, 1):
         print(f'[{i}/{len(todo)}] {pid}', end=' ', flush=True)
         try:
-            download_and_convert(pid, force=force, pandoc_timeout=pandoc_timeout)
+            download_and_convert(pid, force=force, pandoc_timeout=pandoc_timeout,
+                                 html_threshold=html_threshold)
             print('✓')
             ok += 1
         except KeyboardInterrupt:
@@ -291,6 +354,8 @@ if __name__ == '__main__':
                         help='Seconds to wait between downloads with --all (default: 2)')
     parser.add_argument('--pandoc-timeout', type=int, default=150, metavar='SECS',
                         help='Kill pandoc if it runs longer than this many seconds (default: 150)')
+    parser.add_argument('--html-threshold', type=int, default=HTML_THRESHOLD_BYTES, metavar='BYTES',
+                        help='Use HTML→MD for sources larger than this (default: 1500000)')
     parser.add_argument('--out-dir', default=None,
                         help='Override base output directory (default: data/papers/)')
     args = parser.parse_args()
@@ -308,14 +373,16 @@ if __name__ == '__main__':
             since = _parse_date_range(args.date_range)
         except argparse.ArgumentTypeError as exc:
             parser.error(str(exc))
-        _cmd_all(since, force=args.force, sleep=args.sleep, pandoc_timeout=args.pandoc_timeout)
+        _cmd_all(since, force=args.force, sleep=args.sleep,
+                 pandoc_timeout=args.pandoc_timeout, html_threshold=args.html_threshold)
         sys.exit(0)
 
     if not args.pid:
         parser.error('pid is required unless --list or --all is used')
 
     try:
-        out = download_and_convert(args.pid, force=args.force, pandoc_timeout=args.pandoc_timeout)
+        out = download_and_convert(args.pid, force=args.force, pandoc_timeout=args.pandoc_timeout,
+                                   html_threshold=args.html_threshold)
         print(f'Saved → {out}')
     except Exception as exc:
         log.error('%s', exc)
